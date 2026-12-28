@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#16171a"/>
+  <circle cx="256" cy="300" r="132" fill="#ff6a2b"/>
+  <path d="M176 232 C176 120 336 120 336 232" fill="none" stroke="#ff6a2b" stroke-width="44" stroke-linecap="round"/>
+  <rect x="190" y="226" width="132" height="30" rx="15" fill="#16171a" opacity=".35"/>
+  <text x="256" y="345" text-anchor="middle" font-family="Arial Narrow, Arial, sans-serif" font-weight="900" font-size="120" fill="#16171a">WC</text>
+</svg>
