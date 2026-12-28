@@ -3,8 +3,9 @@ import * as plan from './plan.js';
 import * as store from './store.js';
 import * as sfx from './audio.js';
 import { lineChart, barChart } from './chart.js';
+import * as sync from './sync.js';
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const app = document.getElementById('app');
 let state = store.load();
 let tab = 'today';
@@ -18,8 +19,14 @@ let histEx = null;
 sfx.configure({ sound: state.profile.sound, voice: state.profile.voice });
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const persist = () => { state.profile.updatedAt = state.profile.updatedAt || Date.now(); store.save(state); };
-const touchProfile = () => { state.profile.updatedAt = Date.now(); };
+const profKey = () => JSON.stringify({ ...state.profile, updatedAt: 0 });
+let profHash = profKey();
+// Save on this device; if your settings changed, stamp them and send to sync.
+const persist = () => {
+  const k = profKey();
+  if (k !== profHash) { profHash = k; state.profile.updatedAt = Date.now(); sync.putProfile(state.profile); }
+  store.save(state);
+};
 const unit = () => state.profile.units;
 const wt = (w) => (w ? `${w} ${unit()}` : 'Bodyweight');
 const mmss = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -60,7 +67,8 @@ function renderOnboard() {
       <div class="card warn"><h3>Before you start</h3>
       <p>This app gives general training guidance, not medical advice. If you have an injury, heart condition or other health problem, check with a doctor or physical therapist first. Stop any exercise that causes sharp pain.</p>
       <p class="small">Your data stays on this device only. Nothing is uploaded.</p></div>
-      <button class="big" data-act="ob-next">I understand, let's set up</button>`,
+      <button class="big" data-act="ob-next">I understand, let's set up</button>
+      ${sync.available() ? `<button class="big ghost" data-act="signin">Used it before? Sign in with Google</button><p class="small center">${syncLine()}</p>` : ''}`,
     () => `
       <h2>Your kettlebells</h2>
       <p>Tap every bell you own (or can use). The plan only picks from these.</p>
@@ -260,11 +268,27 @@ function renderSettings() {
       <div class="seg">${[15, 20, 30, 45, 60].map((m) => `<button data-act="mins" data-v="${m}" class="${p.minutes === m ? 'on' : ''}">${m}</button>`).join('')}</div></section>
     <section class="card"><h3>Coach</h3>
       ${toggle('sound', 'Beeps')}${toggle('voice', 'Spoken countdowns and cues')}${toggle('cueVoice', 'Form reminders while counting reps')}</section>
+    ${sync.available() ? syncCard() : ''}
     <section class="card"><h3>Your data</h3>
-      <p class="small">Stored only on this device. Back it up now and then, and use the file to move to a new phone.</p>
+      <p class="small">${sync.current().user ? 'Saved on this device and synced to your account.' : 'Stored only on this device.'} A backup file is a good extra copy.</p>
       <div class="row"><button data-act="export">Save backup file</button><label class="btn">Load backup<input type="file" accept=".json,application/json" data-act="import" hidden></label></div>
       <button class="link danger" data-act="reset">Erase everything</button></section>
     <p class="foot">Workout Coach ${VERSION} · general guidance, not medical advice</p>`;
+}
+
+function syncLine() {
+  const c = sync.current();
+  if (!c.user) return c.status === 'error' ? `Sign-in problem: ${esc(c.error)}` : 'Not signed in. Workouts stay on this device only.';
+  return { syncing: 'Syncing…', synced: 'Synced', error: `Sync problem: ${esc(c.error)}` }[c.status] || '';
+}
+
+function syncCard() {
+  const c = sync.current();
+  return `<section class="card"><h3>Sync across devices</h3>
+    ${c.user ? `<p>Signed in as <b>${esc(c.user.email)}</b></p><p class="small">${syncLine()} · works offline, catches up when you have signal.</p>
+      <button class="link" data-act="signout">Sign out on this device</button>`
+    : `<p class="small">Sign in with Google to keep the same workouts on your phone and computer.</p><button class="big ghost" data-act="signin">Sign in with Google</button><p class="small">${syncLine()}</p>`}
+  </section>`;
 }
 
 function toggle(k, label) {
@@ -439,6 +463,7 @@ function saveRun() {
   state.sessions.push(session);
   state.draft = null;
   persist();
+  sync.putSession(session);
   const prs = exercises.filter((e) => e.weight && prevBest[e.id] !== undefined && e.weight > prevBest[e.id]).map((e) => EXERCISES[e.id].name);
   run = { phase: 'done', session, prs };
   sfx.keepAwake(false);
@@ -642,8 +667,10 @@ document.addEventListener('click', (ev) => {
     case 'mirror': openMirror(v); return;
     case 'close-mirror': closeMirror(); return;
     case 'export': download(); return;
-    case 'reset': if (confirmTap(t, 'Tap again: erases all workouts')) { store.reset(); state = store.load(); onboard = { step: 0, quiz: {} }; } else return; break;
-    case 'delsession': if (confirmTap(t, 'Tap again to delete')) { state.sessions = state.sessions.filter((s) => s.id !== v); state.deleted.push({ id: v, at: Date.now() }); persist(); } else return; break;
+    case 'reset': if (confirmTap(t, 'Tap again: erases this device')) { sync.signOutNow(); store.reset(); state = store.load(); profHash = profKey(); onboard = { step: 0, quiz: {} }; } else return; break;
+    case 'signin': sync.signIn(); return;
+    case 'signout': sync.signOutNow(); return;
+    case 'delsession': if (confirmTap(t, 'Tap again to delete')) { state.sessions = state.sessions.filter((s) => s.id !== v); { const at = Date.now(); state.deleted.push({ id: v, at }); sync.deleteSession(v, at); } persist(); } else return; break;
     default: return;
   }
   render();
@@ -668,7 +695,7 @@ document.addEventListener('change', (ev) => {
   } else if (t.dataset.act === 'histex') { histEx = t.value; render(); }
   else if (t.dataset.act === 'import' && t.files[0]) {
     t.files[0].text().then((txt) => {
-      try { state = store.importJSON(txt); persist(); alertMsg(`Loaded ${state.sessions.length} workouts.`); } catch (e) { alertMsg(e.message); }
+      try { state = store.importJSON(txt); persist(); state.sessions.forEach((x) => sync.putSession(x)); alertMsg(`Loaded ${state.sessions.length} workouts.`); } catch (e) { alertMsg(e.message); }
       render();
     });
   }
@@ -695,3 +722,17 @@ window.addEventListener('resize', () => { if (!run && (tab === 'history' || view
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
 
 render();
+
+sync.start({
+  getState: () => state,
+  applyRemote: ({ sessions, profile, deleted }) => {
+    if (sessions) state.sessions = sessions;
+    if (profile) state.profile = profile;
+    if (deleted) state.deleted = deleted;
+    profHash = profKey();
+    store.save(state);
+    sfx.configure({ sound: state.profile.sound, voice: state.profile.voice });
+    if (!run) render();
+  },
+  onStatus: () => { if (!run && (tab === 'settings' || !state.profile.onboarded)) render(); },
+}).catch((e) => console.warn('sync off', e));

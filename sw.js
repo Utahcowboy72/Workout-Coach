@@ -1,9 +1,9 @@
 // Offline cache. Bump VERSION whenever files change so installed apps update.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'workout-coach-' + VERSION;
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/data.js', 'js/plan.js', 'js/store.js', 'js/audio.js', 'js/chart.js',
+  'js/app.js', 'js/data.js', 'js/plan.js', 'js/store.js', 'js/audio.js', 'js/chart.js', 'js/sync.js', 'js/firebase-config.js', 'js/vendor/firebase.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 
