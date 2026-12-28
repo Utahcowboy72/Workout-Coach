@@ -5,7 +5,7 @@ import * as sfx from './audio.js';
 import { lineChart, barChart } from './chart.js';
 import * as sync from './sync.js';
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 const app = document.getElementById('app');
 let state = store.load();
 let tab = 'today';
